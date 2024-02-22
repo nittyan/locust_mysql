@@ -4,7 +4,7 @@ import datetime
 import sys
 import time
 
-import mysql.connector
+import pymysql
 from locust import task, User, events
 from sqlalchemy.pool import QueuePool
 
@@ -12,7 +12,7 @@ import conf
 
 
 def get_connection():
-    return mysql.connector.connect(
+    return pymysql.connect(
         user=conf.user,
         password=conf.password,
         host=conf.host,
@@ -40,6 +40,10 @@ class LazyLogReader:
                 yield Log(time=line[0], sql=line[3], hash=line[4])
 
 
+reader = LazyLogReader('normalized_general.log')
+log_generator = reader.read_log()
+
+
 class DBClient(User):
 
     def wait_time(self):
@@ -48,19 +52,17 @@ class DBClient(User):
         return 0
 
     def on_start(self):
-        self._queue_pool = QueuePool(get_connection, pool_size=10)
-        reader = LazyLogReader('normalized_general.log')
-        self._log_gen = reader.read_log()
+        self._queue_pool = QueuePool(get_connection, pool_size=1)
         # 最初の3行分だけ先に読み込む
-        self._logs: list[Log] = [next(self._log_gen), next(self._log_gen), next(self._log_gen)]
+        self._logs: list[Log] = [next(log_generator), next(log_generator), next(log_generator)]
 
     @task
     def execute_sql(self):
         connection = self._queue_pool.connect()
-        cursor = connection.cursor(buffered=True)
+        cursor = connection.cursor()
         log: Log = self._logs.pop(0)
         try:
-            next_log = next(self._log_gen)
+            next_log = next(log_generator)
             if next_log:
                 self._logs.append(next_log)
         except StopIteration:
