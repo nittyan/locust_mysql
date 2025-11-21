@@ -58,8 +58,9 @@ class DBClient(User):
 
     @task
     def execute_sql(self):
-        connection = self._queue_pool.connect()
-        cursor = connection.cursor()
+        if not self._logs:
+            self.stop()
+
         log: Log = self._logs.pop(0)
         try:
             next_log = next(log_generator)
@@ -69,6 +70,8 @@ class DBClient(User):
             # generator が値を返さない場合は処理を無視
             pass
 
+        connection = self._queue_pool.connect()
+        cursor = connection.cursor()
         start = time.time()
         try:
             cursor.execute(log.sql)
@@ -95,6 +98,3 @@ class DBClient(User):
 
         finally:
             cursor.close()
-
-        if not self._logs:
-            self.stop()
